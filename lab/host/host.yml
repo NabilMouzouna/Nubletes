@@ -1,0 +1,106 @@
+---
+# Usage: ansible-playbook lab/host/host.yml --ask-become-pass
+# The desktop is deliberately left running (no target/service changes).
+- name: Host prep for the lab
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  vars_files: [vars.yml]
+  tasks:
+    - name: Ensure iproute2 (tc) is present
+      ansible.builtin.apt:
+        name: iproute2
+        state: present
+
+    - name: Disable UAS for the lab disk bridge (takes effect when the disk is re-attached or after reboot)
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/lab-usb-storage.conf
+        mode: "0644"
+        content: |
+          # Managed by lab/host/host.yml: UAS write errors on this bridge corrupted the pool.
+          options usb-storage quirks={{ lab_disk_usb_id }}:u
+      notify: Rebuild initramfs
+
+    - name: Persist kernel modules
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/lab.conf
+        mode: "0644"
+        content: "{{ lab_kernel_modules | join('\n') }}\n"
+
+    - name: Load kernel modules now
+      community.general.modprobe:
+        name: "{{ item }}"
+        state: present
+      loop: "{{ lab_kernel_modules }}"
+
+    - name: Sysctl settings
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        sysctl_file: /etc/sysctl.d/90-lab.conf
+        sysctl_set: true
+        reload: true
+        state: present
+      loop:
+        - {key: net.ipv4.ip_forward, value: "1"}
+        - {key: vm.swappiness, value: "10"}
+        - {key: fs.inotify.max_user_instances, value: "1024"}
+        - {key: fs.inotify.max_user_watches, value: "1048576"}
+
+    - name: Latency script
+      ansible.builtin.copy:
+        src: files/lab-latency.sh
+        dest: /usr/local/sbin/lab-latency.sh
+        mode: "0755"
+      notify: Apply latency
+
+    - name: Latency service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/lab-latency.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Apply fake provider latency on lab bridges
+          After=network.target incus.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/lab-latency.sh
+      register: svc
+
+    - name: Latency timer
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/lab-latency.timer
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Re-apply fake latency every minute
+
+          [Timer]
+          OnBootSec=30s
+          OnUnitActiveSec=1min
+          AccuracySec=1s
+
+          [Install]
+          WantedBy=timers.target
+      register: tmr
+
+    - name: Reload systemd when units changed
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: svc.changed or tmr.changed
+
+    - name: Enable and start the timer
+      ansible.builtin.systemd_service:
+        name: lab-latency.timer
+        enabled: true
+        state: started
+
+  handlers:
+    # usb-storage/uas load from the initramfs (MODULES=most), so it must carry the quirk.
+    - name: Rebuild initramfs
+      ansible.builtin.command: update-initramfs -u
+
+    - name: Apply latency
+      ansible.builtin.command: /usr/local/sbin/lab-latency.sh

@@ -1,0 +1,16 @@
+#cloud-config
+users:
+  - name: ops
+    gecos: ops
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: true
+    ssh_authorized_keys:
+%{ for k in ssh_keys ~}
+      - ${k}
+%{ endfor ~}
+package_update: true
+packages:
+  - openssh-server
+  - python3
+  - curl

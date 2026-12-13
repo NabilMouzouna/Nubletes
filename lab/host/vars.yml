@@ -1,0 +1,22 @@
+---
+# Whole external Seagate USB disk handed to Incus. Always a by-id path, never /dev/sdX.
+# This follows the disk's own serial rather than the USB adapter's.
+incus_pool_name: default
+incus_pool_disk: /dev/disk/by-id/ata-ST96812AS_3PJ1G8EL
+
+# Kernel modules needed by k3s-ready containers (shared with lab/tofu).
+lab_kernel_modules:
+  - overlay
+  - br_netfilter
+  - nf_conntrack
+  - ip_tables
+  - ip6_tables
+  - iptable_nat
+  - iptable_filter
+  - xt_conntrack
+  - wireguard
+
+
+# USB-SATA bridge of the lab disk ("ULT-Best" 7825:a2a4). Its UAS driver returns write
+# errors under sustained load (btrfs went read-only), so force plain usb-storage (BOT).
+lab_disk_usb_id: "7825:a2a4"

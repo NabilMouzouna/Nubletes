@@ -1,0 +1,114 @@
+---
+# Usage: ansible-playbook lab/host/storage.yml --ask-become-pass
+- name: Incus + btrfs pool on the external USB disk
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  vars_files: [vars.yml]
+  vars:
+    lab_user: "{{ lookup('env', 'USER') }}"   # looked up on the controller, i.e. before sudo
+  tasks:
+    - name: Install Incus and btrfs tools
+      ansible.builtin.apt:
+        name: [incus, btrfs-progs]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Add the lab user to incus-admin
+      ansible.builtin.user:
+        name: "{{ lab_user }}"
+        groups: incus-admin
+        append: true
+
+    - name: Make sure the Incus daemon is up
+      ansible.builtin.systemd_service:
+        name: incus
+        state: started
+        enabled: true
+
+    - name: Does the pool already exist?
+      ansible.builtin.command: incus storage show {{ incus_pool_name }}
+      register: pool_check
+      changed_when: false
+      failed_when: false
+
+    - name: Disk guard rails (only before the pool exists)
+      when: pool_check.rc != 0
+      block:
+        - name: Resolve the by-id path
+          ansible.builtin.command: readlink -e {{ incus_pool_disk }}
+          register: disk_real
+          changed_when: false
+
+        - name: Read transport of the disk and device that holds /
+          ansible.builtin.shell: |
+            set -o pipefail
+            echo "tran=$(lsblk -dn -o TRAN {{ disk_real.stdout }} | tr -d ' ')"
+            echo "root=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" | head -1)"
+          args: {executable: /bin/bash}
+          register: disk_info
+          changed_when: false
+
+        - name: Refuse anything but a USB disk that is not the system disk
+          ansible.builtin.assert:
+            that:
+              - "'tran=usb' in disk_info.stdout_lines"
+              - ('root=' ~ (disk_real.stdout | basename)) not in disk_info.stdout_lines
+              - incus_pool_disk.startswith('/dev/disk/by-id/')
+            fail_msg: "{{ incus_pool_disk }} -> {{ disk_real.stdout }} is not a USB disk, or holds /. Aborting."
+
+        - name: List mounted partitions of the disk
+          ansible.builtin.shell: |
+            lsblk -nr -o PATH,MOUNTPOINTS {{ disk_real.stdout }} | awk 'NF>1 {print $1}'
+          register: mounted_parts
+          changed_when: false
+
+        - name: Unmount its partitions (no fstab changes)
+          ansible.builtin.command: umount {{ item }}
+          loop: "{{ mounted_parts.stdout_lines }}"
+
+        - name: Wipe old signatures (disk is dedicated to the lab)
+          ansible.builtin.command: wipefs --all --force {{ disk_real.stdout }}
+          changed_when: true
+
+        - name: Preseed file
+          ansible.builtin.copy:
+            dest: /root/incus-preseed.yml
+            mode: "0600"
+            content: |
+              storage_pools:
+                - name: {{ incus_pool_name }}
+                  driver: btrfs
+                  config:
+                    source: {{ incus_pool_disk }}
+              profiles:
+                - name: default
+                  devices:
+                    root:
+                      path: /
+                      pool: {{ incus_pool_name }}
+                      type: disk
+
+        - name: Initialise Incus (no network in the preseed)
+          ansible.builtin.shell: incus admin init --preseed < /root/incus-preseed.yml
+          changed_when: true
+
+    - name: Create image and backup volumes on the pool
+      ansible.builtin.shell: |
+        incus storage volume show {{ incus_pool_name }} {{ item }} >/dev/null 2>&1 \
+          || { incus storage volume create {{ incus_pool_name }} {{ item }} && echo created; }
+      register: vol
+      changed_when: "'created' in vol.stdout"
+      loop: [images, backups]
+
+    - name: Point Incus images/backups at those volumes
+      ansible.builtin.shell: |
+        [ "$(incus config get {{ item.key }})" = "{{ incus_pool_name }}/{{ item.vol }}" ] \
+          || { incus config set {{ item.key }}={{ incus_pool_name }}/{{ item.vol }} && echo set; }
+      register: cfg
+      changed_when: "'set' in cfg.stdout"
+      loop:
+        - {key: storage.images_volume, vol: images}
+        - {key: storage.backups_volume, vol: backups}

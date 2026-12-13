@@ -1,0 +1,10 @@
+# OpenTofu / Terraform state and secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+crash.log
+# Generated artifacts (inventory etc.)
+lab/generated/*
+!lab/generated/.gitkeep

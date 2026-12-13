@@ -1,0 +1,79 @@
+---
+# Make the laptop controllable over SSH from anywhere, so it can sit at home.
+# Usage:
+#   ansible-playbook lab/host/remote-access.yml --ask-become-pass \
+#     -e "macbook_pubkey='ssh-ed25519 AAAA... you@macbook'"
+# Then, once (interactive login in your browser):  sudo tailscale up
+- name: Remote access for a headless-at-home laptop
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  vars:
+    lab_user: "{{ lookup('env', 'USER') }}"
+    macbook_pubkey: ""
+  tasks:
+    - name: Ensure sshd is installed and the socket is enabled
+      ansible.builtin.apt:
+        name: openssh-server
+        state: present
+
+    - name: Enable ssh.socket
+      ansible.builtin.systemd_service:
+        name: ssh.socket
+        enabled: true
+        state: started
+
+    - name: Authorise the MacBook key
+      ansible.posix.authorized_key:
+        user: "{{ lab_user }}"
+        key: "{{ macbook_pubkey }}"
+        state: present
+      when: macbook_pubkey | length > 0
+
+    - name: logind drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/logind.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Keep running with the lid closed (the desktop stays ON)
+      ansible.builtin.copy:
+        dest: /etc/systemd/logind.conf.d/90-lab-lid.conf
+        mode: "0644"
+        content: |
+          [Login]
+          HandleLidSwitch=ignore
+          HandleLidSwitchExternalPower=ignore
+          HandleLidSwitchDocked=ignore
+      notify: Reload logind
+
+    - name: Tailscale signing key
+      ansible.builtin.get_url:
+        url: https://pkgs.tailscale.com/stable/ubuntu/resolute.noarmor.gpg
+        dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+        mode: "0644"
+
+    - name: Tailscale apt repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/tailscale.list
+        mode: "0644"
+        content: |
+          deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/ubuntu resolute main
+      register: ts_repo
+
+    - name: Install Tailscale
+      ansible.builtin.apt:
+        name: tailscale
+        state: present
+        update_cache: "{{ ts_repo.changed }}"
+
+    - name: Enable tailscaled
+      ansible.builtin.systemd_service:
+        name: tailscaled
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Reload logind
+      ansible.builtin.command: systemctl kill -s HUP systemd-logind

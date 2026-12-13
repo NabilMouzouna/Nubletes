@@ -1,0 +1,68 @@
+---
+- name: WireGuard private network between all nodes
+  hosts: cluster
+  become: true
+
+  tasks:
+    - name: WireGuard tools are installed
+      ansible.builtin.apt:
+        name: wireguard-tools
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: The key folder exists and only root can open it
+      ansible.builtin.file:
+        path: /etc/wireguard
+        state: directory
+        mode: "0700"
+
+    - name: This node has its own key pair
+      ansible.builtin.shell: |
+        set -o pipefail
+        umask 077
+        wg genkey | tee /etc/wireguard/private.key | wg pubkey > /etc/wireguard/public.key
+      args:
+        executable: /bin/bash
+        creates: /etc/wireguard/private.key
+
+    - name: Read this node's public key
+      ansible.builtin.command: cat /etc/wireguard/public.key
+      register: wg_pubkey_file
+      changed_when: false
+
+    - name: Remember the public key under a clear name
+      ansible.builtin.set_fact:
+        wg_public_key: "{{ wg_pubkey_file.stdout }}"
+
+    - name: This node's WireGuard config lists every other node
+      ansible.builtin.template:
+        src: templates/wg0.conf.j2
+        dest: "/etc/wireguard/{{ wg_interface }}.conf"
+        mode: "0600"
+      notify: Restart WireGuard
+
+    - name: The firewall accepts WireGuard
+      community.general.ufw:
+        rule: allow
+        port: "{{ wg_port }}"
+        proto: udp
+
+    - name: The firewall trusts traffic inside the private network
+      community.general.ufw:
+        rule: allow
+        interface: "{{ wg_interface }}"
+        direction: in
+        from_ip: "{{ wg_network }}"
+
+    - name: WireGuard starts now and at every boot
+      ansible.builtin.systemd_service:
+        name: "wg-quick@{{ wg_interface }}"
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart WireGuard
+      ansible.builtin.systemd_service:
+        name: "wg-quick@{{ wg_interface }}"
+        state: restarted

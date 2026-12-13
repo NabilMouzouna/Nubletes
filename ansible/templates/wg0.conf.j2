@@ -1,0 +1,15 @@
+# Managed by Ansible (nubletes). Don't edit by hand: change the template.
+[Interface]
+Address = {{ wg_ip }}/24
+ListenPort = {{ wg_port }}
+PostUp = wg set %i private-key /etc/wireguard/private.key
+
+{% for peer in groups['cluster'] if peer != inventory_hostname %}
+# {{ peer }}
+[Peer]
+PublicKey = {{ hostvars[peer].wg_public_key }}
+Endpoint = {{ hostvars[peer].ansible_host }}:{{ wg_port }}
+AllowedIPs = {{ hostvars[peer].wg_ip }}/32
+PersistentKeepalive = 25
+
+{% endfor %}

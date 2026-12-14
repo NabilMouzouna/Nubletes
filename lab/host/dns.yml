@@ -53,12 +53,22 @@
         enabled: true
         state: started
 
+    # The old hand-written resolv.conf was locked with chattr +i, which blocks replacing it.
+    - name: Unlock the old /etc/resolv.conf (only if it is a locked regular file)
+      ansible.builtin.shell: |
+        if [ ! -L /etc/resolv.conf ] && lsattr -d /etc/resolv.conf | cut -c5 | grep -q i; then
+          chattr -i /etc/resolv.conf && echo unlocked
+        fi
+      register: unlock
+      changed_when: "'unlocked' in unlock.stdout"
+
     - name: /etc/resolv.conf points at the resolved stub (127.0.0.53)
       ansible.builtin.file:
         src: /run/systemd/resolve/stub-resolv.conf
         dest: /etc/resolv.conf
         state: link
         force: true
+      notify: Reload NetworkManager
 
     - name: Apply the handlers now, then test
       ansible.builtin.meta: flush_handlers

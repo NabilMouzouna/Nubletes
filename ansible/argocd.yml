@@ -1,0 +1,10 @@
+---
+- name: Argo CD is installed
+  hosts: servers
+  become: true
+  tasks:
+    - name: The Argo CD chart is declared to k3s
+      ansible.builtin.template:
+        src: templates/argocd-helmchart.yaml.j2
+        dest: /var/lib/rancher/k3s/server/manifests/argocd.yaml
+        mode: "0600"

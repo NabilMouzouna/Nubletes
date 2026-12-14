@@ -45,9 +45,29 @@
         state: enabled
         policy: deny
         direction: incoming
+    
+    - name: The DNS settings folder exists
+      ansible.builtin.file:
+        path: /etc/systemd/resolved.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: DNS also uses reliable public resolvers
+      ansible.builtin.copy:
+        dest: /etc/systemd/resolved.conf.d/00-nubletes-dns.conf
+        content: |
+          [Resolve]
+          DNS={{ dns_servers | join(' ') }}
+        mode: "0644"
+      notify: Restart DNS resolver
 
   handlers:
     - name: Restart SSH
       ansible.builtin.service:
         name: ssh
+        state: restarted
+    
+    - name: Restart DNS resolver
+      ansible.builtin.service:
+        name: systemd-resolved
         state: restarted

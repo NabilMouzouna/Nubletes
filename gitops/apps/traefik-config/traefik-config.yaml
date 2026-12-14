@@ -1,0 +1,12 @@
+# Tunes the Traefik that k3s bundles. Traefik stays internal-only (ClusterIP): the
+# default LoadBalancer type makes k3s open ports 80/443 on EVERY node, and those
+# bypass ufw. Traffic reaches Traefik through the Cloudflare tunnel instead.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      type: ClusterIP

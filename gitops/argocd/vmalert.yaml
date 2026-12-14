@@ -1,0 +1,103 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vmalert
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://victoriametrics.github.io/helm-charts
+    chart: victoria-metrics-alert
+    targetRevision: 0.55.0
+    helm:
+      valuesObject:
+        server:
+          fullnameOverride: vmalert
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          datasource:
+            url: http://victoria-metrics.monitoring.svc.cluster.local:8428
+          notifier:
+            alertmanager:
+              url: http://alertmanager.monitoring.svc.cluster.local:9093
+          config:
+            alerts:
+              groups:
+                - name: nodes
+                  rules:
+                    - alert: NodeNotReady
+                      expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+                      for: 1m
+                      labels: {severity: critical}
+                      annotations:
+                        summary: "Node {{ $labels.node }} is not Ready"
+                    - alert: TargetDown
+                      expr: up == 0
+                      for: 2m
+                      labels: {severity: warning}
+                      annotations:
+                        summary: "Metrics target {{ $labels.job }} {{ $labels.node }}{{ $labels.instance }} is down"
+                    - alert: DiskSpaceLow
+                      expr: |
+                        node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|fuse.*"}
+                          / node_filesystem_size_bytes < 0.10
+                      for: 5m
+                      labels: {severity: warning}
+                      annotations:
+                        summary: "Less than 10% free on {{ $labels.mountpoint }} ({{ $labels.node }})"
+                    - alert: DiskFull
+                      expr: |
+                        node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|fuse.*"}
+                          / node_filesystem_size_bytes < 0.03
+                      for: 2m
+                      labels: {severity: critical}
+                      annotations:
+                        summary: "Less than 3% free on {{ $labels.mountpoint }} ({{ $labels.node }})"
+                    - alert: FilesystemReadOnly
+                      expr: node_filesystem_readonly{fstype!~"tmpfs|overlay|squashfs|ramfs|iso9660|fuse.*"} == 1
+                      for: 1m
+                      labels: {severity: critical}
+                      annotations:
+                        summary: "{{ $labels.mountpoint }} on {{ $labels.node }} is read-only"
+                - name: pods
+                  rules:
+                    - alert: PodCrashLooping
+                      expr: kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"} == 1
+                      for: 3m
+                      labels: {severity: critical}
+                      annotations:
+                        summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is crash-looping"
+        alertmanager:
+          enabled: true
+          fullnameOverride: alertmanager
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {memory: 96Mi}
+          persistentVolume:
+            enabled: false
+          config:
+            global:
+              resolve_timeout: 5m
+            route:
+              receiver: discord
+              group_by: [alertname]
+              group_wait: 30s
+              group_interval: 1m
+              repeat_interval: 4h
+            receivers:
+              # LAB: the receiver has no destination, so alerts are only visible in
+              # Alertmanager (port-forward svc/alertmanager 9093). For production add:
+              #   discord_configs:
+              #     - webhook_url_file: /etc/alertmanager/secrets/discord/url   # from a Sealed Secret
+              # See docs/adr/0007-monitoring-stack.md.
+              - name: discord
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

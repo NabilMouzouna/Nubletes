@@ -1,0 +1,59 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: grafana
+    targetRevision: 15.0.0
+    helm:
+      valuesObject:
+        fullnameOverride: grafana
+        resources:
+          requests: {cpu: 30m, memory: 96Mi}
+          limits: {memory: 256Mi}
+        testFramework:
+          enabled: false
+        persistence:
+          enabled: false          # everything is provisioned from Git
+        # Admin login comes from the Sealed Secret in gitops/apps/monitoring-base.
+        admin:
+          existingSecret: grafana-admin
+          userKey: admin-user
+          passwordKey: admin-password
+        grafana.ini:
+          analytics:
+            reporting_enabled: false
+            check_for_updates: false
+        datasources:
+          datasources.yaml:
+            apiVersion: 1
+            datasources:
+              - name: VictoriaMetrics
+                uid: vm
+                type: prometheus
+                url: http://victoria-metrics.monitoring.svc.cluster.local:8428
+                isDefault: true
+        dashboardProviders:
+          dashboardproviders.yaml:
+            apiVersion: 1
+            providers:
+              - name: lab
+                folder: Lab
+                type: file
+                options:
+                  path: /var/lib/grafana/dashboards/lab
+        dashboardsConfigMaps:
+          lab: grafana-dashboards
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

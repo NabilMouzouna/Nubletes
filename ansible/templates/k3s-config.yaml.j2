@@ -1,0 +1,15 @@
+# Managed by Ansible (nubletes). k3s reads this file when it starts.
+node-ip: {{ wg_ip }}
+flannel-iface: {{ wg_interface }}
+node-label:
+  - "pool={{ pool }}"
+  - "zone={{ zone }}"
+{% if inventory_hostname == k3s_server %}
+advertise-address: {{ wg_ip }}
+tls-san:
+  - {{ wg_ip }}
+write-kubeconfig-mode: "0600"
+{% else %}
+server: https://{{ hostvars[k3s_server].wg_ip }}:6443
+token: {{ hostvars[k3s_server].k3s_token }}
+{% endif %}

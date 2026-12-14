@@ -1,0 +1,82 @@
+---
+- name: Every node is ready for k3s
+  hosts: cluster
+  become: true
+
+  tasks:
+    - name: The firewall trusts pod and service traffic
+      community.general.ufw:
+        rule: allow
+        from_ip: "{{ item }}"
+      loop:
+        - 10.42.0.0/16
+        - 10.43.0.0/16
+
+    - name: The k3s config folder exists
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: "0755"
+
+- name: The k3s server is running
+  hosts: servers
+  become: true
+
+  tasks:
+    - name: The server config is in place
+      ansible.builtin.template:
+        src: templates/k3s-config.yaml.j2
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+      notify: Restart k3s
+
+    - name: The k3s server is installed (pinned version)
+      ansible.builtin.shell: |
+        set -o pipefail
+        curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION={{ k3s_version }} sh -s - server
+      args:
+        executable: /bin/bash
+        creates: /usr/local/bin/k3s
+
+    - name: Read the join token
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token_file
+      no_log: true
+
+    - name: Remember the join token, kept out of the output
+      ansible.builtin.set_fact:
+        k3s_token: "{{ k3s_token_file.content | b64decode | trim }}"
+      no_log: true
+
+  handlers:
+    - name: Restart k3s
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: restarted
+
+- name: The k3s agents have joined
+  hosts: agents
+  become: true
+
+  tasks:
+    - name: The agent config is in place
+      ansible.builtin.template:
+        src: templates/k3s-config.yaml.j2
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+      notify: Restart k3s-agent
+
+    - name: The k3s agent is installed (pinned version)
+      ansible.builtin.shell: |
+        set -o pipefail
+        curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION={{ k3s_version }} sh -s - agent
+      args:
+        executable: /bin/bash
+        creates: /usr/local/bin/k3s
+
+  handlers:
+    - name: Restart k3s-agent
+      ansible.builtin.systemd_service:
+        name: k3s-agent
+        state: restarted

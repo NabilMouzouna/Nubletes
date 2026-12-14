@@ -2,3 +2,5 @@
 wg_interface: wg0
 wg_port: 51820
 wg_network: 10.99.0.0/24
+k3s_version: v1.37.3+k3s1
+k3s_server: core-1

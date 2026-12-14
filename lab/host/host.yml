@@ -39,6 +39,11 @@
       ansible.builtin.command: systemd-escape --path --suffix=device {{ incus_pool_disk }}
       register: disk_unit
       changed_when: false
+      check_mode: false   # read-only, and the drop-in below needs its output even in --check
+
+    - name: Refuse an empty unit name (it would write a broken drop-in)
+      ansible.builtin.assert:
+        that: disk_unit.stdout.endswith('.device')
 
     - name: Incus drop-in directory
       ansible.builtin.file:

@@ -65,11 +65,12 @@
 
     - name: Names resolve (retries while resolved settles)
       ansible.builtin.command: getent hosts registry-1.docker.io
-      register: lookup
+      register: name_lookup
       retries: 5
       delay: 2
-      until: lookup.rc == 0
+      until: name_lookup.rc == 0
       changed_when: false
+      check_mode: false   # read-only
 
   handlers:
     - name: Restart resolved

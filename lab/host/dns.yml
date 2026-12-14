@@ -1,0 +1,81 @@
+---
+# Usage: ansible-playbook lab/host/dns.yml --ask-become-pass
+# Gives the HP reliable DNS: systemd-resolved with public resolvers, plus whatever
+# the router hands out (NetworkManager feeds it). See docs/adr/0003.
+# Lab-only: this is the HP laptop, not a VPS (VPSes get their DNS from ansible/harden.yml).
+- name: Reliable DNS on the HP host
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  vars_files: [vars.yml]
+  tasks:
+    - name: systemd-resolved is installed
+      ansible.builtin.apt:
+        name: systemd-resolved
+        state: present
+
+    - name: The resolved settings folder exists
+      ansible.builtin.file:
+        path: /etc/systemd/resolved.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Public resolvers for the host
+      ansible.builtin.copy:
+        dest: /etc/systemd/resolved.conf.d/00-lab-dns.conf
+        mode: "0644"
+        content: |
+          # Managed by lab/host/dns.yml
+          [Resolve]
+          DNS={{ lab_dns_servers | join(' ') }}
+      notify: Restart resolved
+
+    - name: The old "NetworkManager does not touch DNS" setting is gone
+      ansible.builtin.file:
+        path: /etc/NetworkManager/conf.d/nublestation-dns.conf
+        state: absent
+      notify: Reload NetworkManager
+
+    - name: NetworkManager hands the router's DNS to systemd-resolved
+      ansible.builtin.copy:
+        dest: /etc/NetworkManager/conf.d/10-lab-dns.conf
+        mode: "0644"
+        content: |
+          # Managed by lab/host/dns.yml
+          [main]
+          dns=systemd-resolved
+      notify: Reload NetworkManager
+
+    - name: systemd-resolved is enabled and running
+      ansible.builtin.systemd_service:
+        name: systemd-resolved
+        enabled: true
+        state: started
+
+    - name: /etc/resolv.conf points at the resolved stub (127.0.0.53)
+      ansible.builtin.file:
+        src: /run/systemd/resolve/stub-resolv.conf
+        dest: /etc/resolv.conf
+        state: link
+        force: true
+
+    - name: Apply the handlers now, then test
+      ansible.builtin.meta: flush_handlers
+
+    - name: Names resolve (retries while resolved settles)
+      ansible.builtin.command: getent hosts registry-1.docker.io
+      register: lookup
+      retries: 5
+      delay: 2
+      until: lookup.rc == 0
+      changed_when: false
+
+  handlers:
+    - name: Restart resolved
+      ansible.builtin.systemd_service:
+        name: systemd-resolved
+        state: restarted
+
+    - name: Reload NetworkManager
+      ansible.builtin.command: nmcli general reload

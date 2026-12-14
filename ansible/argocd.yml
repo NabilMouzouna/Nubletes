@@ -8,3 +8,9 @@
         src: templates/argocd-helmchart.yaml.j2
         dest: /var/lib/rancher/k3s/server/manifests/argocd.yaml
         mode: "0600"
+
+    - name: The root Application is declared to k3s (Argo CD then deploys everything in gitops/argocd/)
+      ansible.builtin.copy:
+        src: ../gitops/bootstrap/root.yaml
+        dest: /var/lib/rancher/k3s/server/manifests/argocd-root-app.yaml
+        mode: "0600"

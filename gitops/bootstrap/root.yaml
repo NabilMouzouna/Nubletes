@@ -1,0 +1,22 @@
+# The root Application ("app of apps"). Installed once by ansible/argocd.yml.
+# It watches gitops/argocd/: every Application file in that folder is deployed by Argo CD.
+# It lives outside that folder on purpose, so it does not manage itself.
+# No finalizer on purpose: deleting this object leaves the child apps running.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/NabilMouzouna/Nubletes.git
+    targetRevision: main
+    path: gitops/argocd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

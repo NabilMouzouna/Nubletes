@@ -20,3 +20,8 @@ lab_kernel_modules:
 # USB-SATA bridge of the lab disk ("ULT-Best" 7825:a2a4). Its UAS driver returns write
 # errors under sustained load (btrfs went read-only), so force plain usb-storage (BOT).
 lab_disk_usb_id: "7825:a2a4"
+
+# Reliable public resolvers for the HP host itself (see docs/adr/0003).
+lab_dns_servers:
+  - 1.1.1.1
+  - 9.9.9.9

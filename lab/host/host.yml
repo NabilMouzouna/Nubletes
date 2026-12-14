@@ -1,6 +1,7 @@
 ---
 # Usage: ansible-playbook lab/host/host.yml --ask-become-pass
 # The desktop is deliberately left running (no target/service changes).
+# Lab-only: the udev rule and the Incus drop-in exist because the pool is on a USB disk.
 - name: Host prep for the lab
   hosts: localhost
   connection: local
@@ -21,6 +22,42 @@
           # Managed by lab/host/host.yml: UAS write errors on this bridge corrupted the pool.
           options usb-storage quirks={{ lab_disk_usb_id }}:u
       notify: Rebuild initramfs
+
+    # --- Lab disk safety -------------------------------------------------------
+    # Matches on the disk's own serial (the part after "ata-" in its by-id name),
+    # never on /dev/sdX. Takes effect for new mounts; it does not touch a current one.
+    - name: Desktop must not auto-mount the lab disk (Incus owns it)
+      ansible.builtin.copy:
+        dest: /etc/udev/rules.d/99-lab-disk-no-automount.rules
+        mode: "0644"
+        content: |
+          # Managed by lab/host/host.yml: hide the lab disk from udisks (desktop auto-mount).
+          SUBSYSTEM=="block", ENV{ID_SERIAL}=="{{ incus_pool_disk | basename | regex_replace('^ata-', '') }}", ENV{UDISKS_IGNORE}="1"
+      notify: Reload udev rules
+
+    - name: Name of the systemd unit for the lab disk
+      ansible.builtin.command: systemd-escape --path --suffix=device {{ incus_pool_disk }}
+      register: disk_unit
+      changed_when: false
+
+    - name: Incus drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/incus.service.d
+        state: directory
+        mode: "0755"
+
+    - name: Incus waits for the lab disk before it starts
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/incus.service.d/10-wait-for-lab-disk.conf
+        mode: "0644"
+        content: |
+          # Managed by lab/host/host.yml. Lab-only: the pool lives on a USB disk that can
+          # show up late at boot. Without the disk, Incus fails and retries instead of
+          # starting with a missing pool.
+          [Unit]
+          Requires={{ disk_unit.stdout }}
+          After={{ disk_unit.stdout }}
+      register: incus_dropin
 
     - name: Persist kernel modules
       ansible.builtin.copy:
@@ -89,7 +126,7 @@
     - name: Reload systemd when units changed
       ansible.builtin.systemd_service:
         daemon_reload: true
-      when: svc.changed or tmr.changed
+      when: svc.changed or tmr.changed or incus_dropin.changed
 
     - name: Enable and start the timer
       ansible.builtin.systemd_service:
@@ -98,6 +135,9 @@
         state: started
 
   handlers:
+    - name: Reload udev rules
+      ansible.builtin.command: udevadm control --reload
+
     # usb-storage/uas load from the initramfs (MODULES=most), so it must carry the quirk.
     - name: Rebuild initramfs
       ansible.builtin.command: update-initramfs -u

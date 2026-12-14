@@ -1,0 +1,13 @@
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: demo
+  namespace: sealed-test
+spec:
+  encryptedData:
+    token: AgCFWRJP197W59x2Ta515H/rsr2+BlxP2z9NM4XBe13RL0inOok2fDi5La3z5raZSG6acYZ8TLXvbZy5UcfcGtL8m9Gc22FG6jum07vbkC4kqZM+okBjXLAu9YCG7Sq+NbOEln4jboiOCoJiK28a+Ct6eT10f2OzSSCRE778JU9M0YJHhm0E2Xf+aLNzNoXLAB0HowywUK/J707ekXcdJruZ7uAMx6q/UwxP1iCNmJ8Xzf5lUuRllgnIpeVYWuT3F6RFmxv8YhIiIabqujFtucYZ+7j9OqqDBh3SaArteI/HuGdF69tTyftCGcc4atgJ7B/iyzPP/NCsLyHH9/u2lLALPOoyOH2q2syd1pgsjZCQ2wK/s2wO0AEnZph0lnoxTGqgdib1cgL6Z7RL5YZytLd5kk1WTr7XnIRODRqVTyXpAFUCz/FeLe6jsCtOFLOIkMzK46lySZ16kJArSrBuZLyLmeS03zEFQZPIpPnKV64/t4TkJl5S3wmKXzKgs4W2d98rEr2CiwG2gt9umUJCqQY9ebkpgB1oW9CcIsSUtwFtfW0/X7WCHSYOYSZxquKl0CwvPtvpCZHCf59My9/u/cn8inBTcaeCNitr/FFCMirnEL9U/ORp96We0sO3D0+C9GSq1nofp2+NcBJBhP/bZojHC6uo5+jCi0bDQPvcvFfKAAj+nOsxnUY3rIwdCkq9poXlskwdQ8cv18rmsHWGki6y
+  template:
+    metadata:
+      name: demo
+      namespace: sealed-test

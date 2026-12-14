@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: hello
-data:
-  message: "deployed by the root app, no kubectl apply"
